@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNA Replication — Three.js Demo</title>
+<style>
+  :root {
+    --a: #ff5a5f;
+    --t: #ffd166;
+    --g: #06d6a0;
+    --c: #4cc9f0;
+    --old: #e8eef5;
+    --new: #5fa8ff;
+    --ink: #e6edf3;
+    --dim: #8b98a5;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #000;
+    color: var(--ink);
+    font: 13px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #hud > * { pointer-events: auto; }
+
+  .panel {
+    position: absolute;
+    background: rgba(12, 14, 18, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 10px;
+    backdrop-filter: blur(8px);
+  }
+
+  /* ---- legend ---- */
+  #legend {
+    top: 16px;
+    left: 16px;
+    padding: 12px 14px;
+    max-width: 220px;
+  }
+  #legend h1 {
+    margin: 0 0 2px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  #legend .sub {
+    margin: 0 0 10px;
+    font-size: 11px;
+    color: var(--dim);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 5px;
+    font-size: 11.5px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+    box-shadow: 0 0 7px currentColor;
+    background: currentColor;
+  }
+  .bar {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    flex: none;
+    background: currentColor;
+  }
+  .sep {
+    margin: 10px 0 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    padding-top: 8px;
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .hint {
+    margin-top: 10px;
+    font-size: 10.5px;
+    color: var(--dim);
+  }
+
+  /* ---- controls ---- */
+  #controls {
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+  }
+  #count {
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  #count b { color: var(--ink); font-weight: 600; }
+  .btns { display: flex; gap: 8px; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    font-size: 12.5px;
+    color: #04070c;
+    background: linear-gradient(180deg, #7fd3ff, #46a8f5);
+    border: 0;
+    border-radius: 7px;
+    padding: 8px 20px;
+    cursor: pointer;
+    transition: filter 0.15s, opacity 0.15s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.12); }
+  button.ghost {
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  button.ghost:hover { background: rgba(255, 255, 255, 0.07); }
+  button:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+    filter: grayscale(1);
+  }
+  #msg {
+    font-size: 11.5px;
+    color: #ffb4a2;
+    min-height: 0;
+    display: none;
+  }
+  #msg.show { display: block; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="panel" id="legend">
+    <h1>DNA Replication</h1>
+    <p class="sub">Semiconservative, in real time</p>
+
+    <div class="row"><span class="dot" style="color:var(--a)"></span> A &middot; adenine</div>
+    <div class="row"><span class="dot" style="color:var(--t)"></span> T &middot; thymine</div>
+    <div class="row"><span class="dot" style="color:var(--g)"></span> G &middot; guanine</div>
+    <div class="row"><span class="dot" style="color:var(--c)"></span> C &middot; cytosine</div>
+
+    <div class="sep">Backbone</div>
+    <div class="row"><span class="bar" style="color:var(--old)"></span> original strand</div>
+    <div class="row"><span class="bar" style="color:var(--new)"></span> newly synthesized</div>
+
+    <p class="hint">Drag to orbit &middot; scroll to zoom</p>
+  </div>
+
+  <div class="panel" id="controls">
+    <div id="count"><b>1</b> molecule &middot; generation 0</div>
+    <div class="btns">
+      <button id="replicate">Replicate</button>
+      <button id="reset" class="ghost">Reset</button>
+    </div>
+    <div id="msg">Max replications reached</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ------------------------------------------------------------------ *
+ * Molecule constants
+ * ------------------------------------------------------------------ */
+const N_BP   = 18;     // base pairs per molecule
+const RISE   = 0.55;   // vertical distance between stacked pairs
+const TWIST  = 0.85;   // radians of rotation between stacked pairs (~2.4 turns)
+const RADIUS = 1.40;   // helix radius
+const SUB    = 5;      // backbone spheres interpolated per base pair
+
+const HEIGHT = (N_BP - 1) * RISE;
+const NODES  = (N_BP - 1) * SUB + 1;
+const HELIX_W = RADIUS * 2 + 0.6;
+const HELIX_H = HEIGHT + 1.0;
+
+const NODE_R = 0.17;
+const BASE_R = 0.115;
+const SEP_LOCAL = 2.1;   // how far the two strands pull apart while unzipped
+
+const MAX_MOLECULES = 32;
+
+const BASE_COLOR = {
+  A: new THREE.Color('#ff5a5f'),
+  T: new THREE.Color('#ffd166'),
+  G: new THREE.Color('#06d6a0'),
+  C: new THREE.Color('#4cc9f0'),
+};
+const COMPLEMENT = { A: 'T', T: 'A', G: 'C', C: 'G' };
+const AGE_COLOR = [new THREE.Color('#e8eef5'), new THREE.Color('#5fa8ff')];
+
+// One shared sequence: every molecule is a copy of the same original.
+const SEQUENCE = Array.from({ length: N_BP }, () => 'ATGC'[(Math.random() * 4) | 0]);
+
+/* ------------------------------------------------------------------ *
+ * Renderer / scene
+ * ------------------------------------------------------------------ */
+const FOV = 45;
+const BASE_DIST = 22;   // reference distance used for layout (independent of user zoom)
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+
+const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 0, BASE_DIST);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 5;
+controls.maxDistance = 90;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+scene.add(new THREE.HemisphereLight(0x9fd0ff, 0x101418, 0.6));
+
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
+key.position.set(6, 9, 12);
+scene.add(key);
+
+const fill = new THREE.DirectionalLight(0x7fb8ff, 0.7);
+fill.position.set(-10, -4, 6);
+scene.add(fill);
+
+const rim = new THREE.DirectionalLight(0xffd9a0, 0.5);
+rim.position.set(0, 2, -14);
+scene.add(rim);
+
+/* ------------------------------------------------------------------ *
+ * Shared geometry / materials
+ * ------------------------------------------------------------------ */
+const SPHERE_GEO = new THREE.SphereGeometry(1, 12, 10);
+const CYL_GEO    = new THREE.CylinderGeometry(1, 1, 1, 10);
+
+const matNode = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.30 });
+const matBase = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.05 });
+const matMark = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+/* ------------------------------------------------------------------ *
+ * Instance helpers
+ * ------------------------------------------------------------------ */
+const dummy = new THREE.Object3D();
+const vA = new THREE.Vector3();
+const vB = new THREE.Vector3();
+const vD = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+function setSphere(mesh, i, x, y, z, r) {
+  dummy.position.set(x, y, z);
+  dummy.quaternion.identity();
+  dummy.scale.setScalar(Math.max(r, 0));
+  dummy.updateMatrix();
+  mesh.setMatrixAt(i, dummy.matrix);
+}
+
+function setRod(mesh, i, ax, ay, az, bx, by, bz, r) {
+  vA.set(ax, ay, az);
+  vB.set(bx, by, bz);
+  vD.subVectors(vB, vA);
+  const len = vD.length();
+  if (len < 1e-5 || r <= 0) {
+    dummy.position.copy(vA);
+    dummy.quaternion.identity();
+    dummy.scale.setScalar(0);
+  } else {
+    dummy.position.addVectors(vA, vB).multiplyScalar(0.5);
+    dummy.quaternion.setFromUnitVectors(UP, vD.divideScalar(len));
+    dummy.scale.set(r, len, r);
+  }
+  dummy.updateMatrix();
+  mesh.setMatrixAt(i, dummy.matrix);
+}
+
+function instanced(geo, mat, count) {
+  const m = new THREE.InstancedMesh(geo, mat, count);
+  m.frustumCulled = false;
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return m;
+}
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth  = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
+const lerp    = (a, b, t) => a + (b - a) * t;
+
+/* ------------------------------------------------------------------ *
+ * Angles
+ *
+ * Each molecule is two "sides". While idle both sides sit at the same
+ * place and together read as one double helix. During replication the
+ * sides pull apart and each grows its own complement, so each side ends
+ * up a complete daughter molecule.
+ * ------------------------------------------------------------------ */
+const templateAngle   = (s, u) => u * TWIST + s * Math.PI;
+const complementAngle = (s, u) => u * TWIST + s * Math.PI + Math.PI;
+const yAt = (u) => u * RISE - HEIGHT / 2;
+
+// Base letter carried by the template of side `s` at pair `i`.
+const templateBase = (s, i) => (s === 0 ? SEQUENCE[i] : COMPLEMENT[SEQUENCE[i]]);
+
+/* ------------------------------------------------------------------ *
+ * Dna
+ * ------------------------------------------------------------------ */
+class Dna {
+  /** @param {number[]} age  0 = original strand, 1 = synthesized, per side */
+  constructor(age) {
+    this.age = age.slice();
+    this.spin = Math.random() * Math.PI * 2;
+    this.synth = -1;
+    this.group = new THREE.Group();
+    this.sides = [];
+
+    for (let s = 0; s < 2; s++) {
+      const g = new THREE.Group();
+      const side = {
+        g,
+        tplNodes: instanced(SPHERE_GEO, matNode, NODES),
+        tplBases: instanced(CYL_GEO, matBase, N_BP),
+        newNodes: instanced(SPHERE_GEO, matNode, NODES),
+        newBases: instanced(CYL_GEO, matBase, N_BP),
+        marker: new THREE.Mesh(SPHERE_GEO, matMark),
+      };
+      side.marker.scale.setScalar(0.26);
+      side.marker.visible = false;
+      g.add(side.tplNodes, side.tplBases, side.newNodes, side.newBases, side.marker);
+      this.group.add(g);
+      this.sides.push(side);
+    }
+
+    this.buildTemplates();
+    this.setSynth(0);
+  }
+
+  /** The two strands this molecule already has. Never changes. */
+  buildTemplates() {
+    for (let s = 0; s < 2; s++) {
+      const { tplNodes, tplBases } = this.sides[s];
+
+      for (let k = 0; k < NODES; k++) {
+        const u = k / SUB;
+        const a = templateAngle(s, u);
+        setSphere(tplNodes, k, RADIUS * Math.cos(a), yAt(u), RADIUS * Math.sin(a), NODE_R);
+        tplNodes.setColorAt(k, AGE_COLOR[this.age[s]]);
+      }
+      tplNodes.instanceMatrix.needsUpdate = true;
+      tplNodes.instanceColor.needsUpdate = true;
+
+      for (let i = 0; i < N_BP; i++) {
+        const a = templateAngle(s, i);
+        const y = yAt(i);
+        setRod(tplBases, i, 0, y, 0, RADIUS * Math.cos(a), y, RADIUS * Math.sin(a), BASE_R);
+        tplBases.setColorAt(i, BASE_COLOR[templateBase(s, i)]);
+      }
+      tplBases.instanceMatrix.needsUpdate = true;
+      tplBases.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** Grow the complementary strand on each side, bottom to top. */
+  setSynth(v) {
+    if (v === this.synth) return;
+    this.synth = v;
+    const front = v * (N_BP - 1);
+
+    for (let s = 0; s < 2; s++) {
+      const { newNodes, newBases, marker } = this.sides[s];
+
+      for (let k = 0; k < NODES; k++) {
+        const u = k / SUB;
+        const grow = clamp01((front - u) * 2);
+        const a = complementAngle(s, u);
+        setSphere(newNodes, k, RADIUS * Math.cos(a), yAt(u), RADIUS * Math.sin(a), NODE_R * grow);
+        newNodes.setColorAt(k, AGE_COLOR[1]);
+      }
+      newNodes.instanceMatrix.needsUpdate = true;
+      newNodes.instanceColor.needsUpdate = true;
+
+      for (let i = 0; i < N_BP; i++) {
+        const grow = clamp01((front - i) * 1.6);
+        const a = complementAngle(s, i);
+        const y = yAt(i);
+        const r = RADIUS * grow;
+        setRod(newBases, i, 0, y, 0, r * Math.cos(a), y, r * Math.sin(a), BASE_R * clamp01(grow * 3));
+        newBases.setColorAt(i, BASE_COLOR[COMPLEMENT[templateBase(s, i)]]);
+      }
+      newBases.instanceMatrix.needsUpdate = true;
+      newBases.instanceColor.needsUpdate = true;
+
+      // Polymerase: the bright point where new nucleotides are being added.
+      if (v > 0.001 && v < 0.999) {
+        const a = complementAngle(s, front);
+        marker.visible = true;
+        marker.position.set(RADIUS * Math.cos(a), yAt(front), RADIUS * Math.sin(a));
+      } else {
+        marker.visible = false;
+      }
+    }
+  }
+
+  /** Half-distance, in local units, between the two sides. */
+  setSeparation(local) {
+    this.sides[0].g.position.x = -local;
+    this.sides[1].g.position.x = local;
+  }
+
+  tick(dt) {
+    this.spin += dt * 0.55;
+    this.sides[0].g.rotation.y = this.spin;
+    this.sides[1].g.rotation.y = this.spin;
+  }
+
+  dispose() {
+    for (const s of this.sides) {
+      s.tplNodes.dispose();
+      s.tplBases.dispose();
+      s.newNodes.dispose();
+      s.newBases.dispose();
+    }
+    this.group.removeFromParent();
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Layout — molecules tile a grid and shrink as they multiply
+ * ------------------------------------------------------------------ */
+const GRIDS = { 1: [1, 1], 2: [2, 1], 4: [2, 2], 8: [4, 2], 16: [4, 4], 32: [8, 4] };
+
+function layoutFor(n) {
+  const [cols, rows] = GRIDS[n];
+  const vh = 2 * BASE_DIST * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * 0.94;
+  const vw = vh * (innerWidth / innerHeight) * 0.96;
+  const cw = vw / cols;
+  const ch = vh / rows;
+  const scale = Math.min(cw / HELIX_W, ch / HELIX_H) * 0.86;
+
+  const pos = [];
+  for (let i = 0; i < n; i++) {
+    const c = i % cols;
+    const r = (i / cols) | 0;
+    pos.push(new THREE.Vector3((c + 0.5) * cw - vw / 2, vh / 2 - (r + 0.5) * ch, 0));
+  }
+  return { pos, scale };
+}
+
+/* ------------------------------------------------------------------ *
+ * State
+ * ------------------------------------------------------------------ */
+let helices = [];
+let repl = null;   // active replication timeline, or null
+
+function spawnInitial() {
+  const { pos, scale } = layoutFor(1);
+  const d = new Dna([0, 0]);
+  d.group.position.copy(pos[0]);
+  d.group.scale.setScalar(scale);
+  d.setSeparation(0);
+  scene.add(d.group);
+  helices = [d];
+}
+
+function reflow() {
+  const { pos, scale } = layoutFor(helices.length);
+  helices.forEach((h, i) => {
+    h.group.position.copy(pos[i]);
+    h.group.scale.setScalar(scale);
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Replication timeline
+ * ------------------------------------------------------------------ */
+const T_UNZIP = 1.10;
+const T_SYNTH = 1.70, T_SYNTH_AT = 0.80;
+const T_SPLIT = 1.30, T_SPLIT_AT = T_SYNTH_AT + T_SYNTH;
+const T_TOTAL = T_SPLIT_AT + T_SPLIT;
+
+function startReplication() {
+  if (repl || helices.length >= MAX_MOLECULES) return;
+
+  const target = layoutFor(helices.length * 2);
+  repl = {
+    t: 0,
+    scale: target.scale,
+    from: helices.map((h) => ({ pos: h.group.position.clone(), scale: h.group.scale.x })),
+    slots: helices.map((_, i) => {
+      const p0 = target.pos[2 * i];
+      const p1 = target.pos[2 * i + 1];
+      return {
+        p0, p1,
+        mid: p0.clone().add(p1).multiplyScalar(0.5),
+        half: p0.distanceTo(p1) / 2,
+      };
+    }),
+  };
+  updateUI();
+}
+
+const tmpV = new THREE.Vector3();
+
+function stepReplication(dt) {
+  repl.t += dt;
+  const t = repl.t;
+  const unzip = smooth(t / T_UNZIP);
+  const synth = smooth((t - T_SYNTH_AT) / T_SYNTH);
+  const split = smooth((t - T_SPLIT_AT) / T_SPLIT);
+
+  helices.forEach((h, i) => {
+    const from = repl.from[i];
+    const slot = repl.slots[i];
+
+    h.setSynth(synth);
+    h.group.position.copy(tmpV.lerpVectors(from.pos, slot.mid, split));
+
+    const scale = lerp(from.scale, repl.scale, split);
+    h.group.scale.setScalar(scale);
+
+    // Interpolate the separation in world units, then convert to local.
+    const sepWorld = lerp(SEP_LOCAL * unzip * from.scale, slot.half, split);
+    h.setSeparation(sepWorld / scale);
+  });
+
+  if (t >= T_TOTAL) finishReplication();
+}
+
+function finishReplication() {
+  const next = [];
+  helices.forEach((h, i) => {
+    const slot = repl.slots[i];
+    for (let s = 0; s < 2; s++) {
+      // Semiconservative: each daughter keeps one parental strand.
+      const d = new Dna([h.age[s], 1]);
+      d.spin = h.spin + s * Math.PI;   // side 1's template sat half a turn round
+      d.group.position.copy(s === 0 ? slot.p0 : slot.p1);
+      d.group.scale.setScalar(repl.scale);
+      d.setSeparation(0);
+      scene.add(d.group);
+      next.push(d);
+    }
+    h.dispose();
+  });
+  helices = next;
+  repl = null;
+  updateUI();
+}
+
+/* ------------------------------------------------------------------ *
+ * UI
+ * ------------------------------------------------------------------ */
+const btnReplicate = document.getElementById('replicate');
+const btnReset = document.getElementById('reset');
+const elCount = document.getElementById('count');
+const elMsg = document.getElementById('msg');
+
+function updateUI() {
+  const n = helices.length;
+  const maxed = n >= MAX_MOLECULES;
+  const busy = repl !== null;
+
+  elCount.innerHTML = `<b>${n}</b> molecule${n === 1 ? '' : 's'} &middot; generation ${Math.log2(n)}`;
+  btnReplicate.disabled = busy || maxed;
+  btnReplicate.textContent = busy ? 'Replicating…' : 'Replicate';
+  elMsg.classList.toggle('show', maxed && !busy);
+}
+
+btnReplicate.addEventListener('click', startReplication);
+
+btnReset.addEventListener('click', () => {
+  repl = null;
+  helices.forEach((h) => h.dispose());
+  spawnInitial();
+  updateUI();
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (!repl) reflow();
+});
+
+/* ------------------------------------------------------------------ *
+ * Loop
+ * ------------------------------------------------------------------ */
+const clock = new THREE.Clock();
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (repl) stepReplication(dt);
+  for (const h of helices) h.tick(dt);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+renderer.setAnimationLoop(animate);
+
+spawnInitial();
+updateUI();
+</script>
+</body>
+</html>
